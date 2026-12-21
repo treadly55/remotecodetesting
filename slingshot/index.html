@@ -47,7 +47,7 @@
 <body>
   <canvas id="stage"></canvas>
   <a class="home" href="../">← Home</a>
-  <div class="label version">Rubber band ball · v1</div>
+  <div class="label version">Rubber band ball · v2</div>
 
   <script>
   (() => {
@@ -61,9 +61,12 @@
     const MAX_SHAKE = 6;           // px of jitter at full pull
     const MIN_LAUNCH = 700;        // px/s at a tiny pull
     const MAX_LAUNCH = 2600;       // px/s at full pull
-    const RESET_DELAY = 500;       // ms after the ball leaves the screen
+    const RESET_DELAY = 500;       // ms after the ball hits the box
     const BAND_STIFFNESS = 260;    // spring for band snap-back
     const BAND_DAMPING = 9;
+    const BOX_SIZE = 80;           // number box (matches Figma "Number box")
+    const BOX_TOP = 64;            // px from top of the viewport (plus safe area)
+    const NUMBER_INTERVAL = 250;   // ms between number changes
 
     const COLORS = { dark: '#54545c', mid: '#9a9aa0', light: '#d9d9de', bg: '#fafafa', ball: '#ffffff' };
 
@@ -72,6 +75,11 @@
 
     let W = 0, H = 0, dpr = 1;
     let maxPull = MAX_PULL;
+    let boxTop = BOX_TOP;
+    const safeProbe = document.createElement('div');
+    safeProbe.style.cssText = 'position:fixed;top:0;left:0;height:0;visibility:hidden;padding-top:env(safe-area-inset-top);';
+    document.body.appendChild(safeProbe);
+    function safeTop() { return parseFloat(getComputedStyle(safeProbe).paddingTop) || 0; }
     let stageLeft = 0, stageW = DESIGN_W, restX = 0, restY = 0, leftX = 0, rightX = 0;
 
     function layout() {
@@ -87,13 +95,14 @@
       rightX = stageLeft + stageW - POST_INSET * (stageW / DESIGN_W);
       restX = W / 2;
       restY = Math.round(H * BAND_Y_RATIO);
+      boxTop = BOX_TOP + safeTop();
       maxPull = Math.max(60, Math.min(MAX_PULL, H - restY - BALL_R - 24));
       if (state === 'idle') { ball.y = restY; }
       ball.x = restX;
     }
 
     // ---- State ----
-    // idle -> pulling (finger down, includes hold/shake) -> flying -> waiting -> idle
+    // idle -> pulling (finger down, includes hold/shake) -> flying -> hit -> idle
     let state = 'idle';
     const ball = { x: 0, y: 0, vy: 0, alpha: 1 };
     let pull = 0;                 // 0..MAX_PULL while pulling
@@ -101,6 +110,15 @@
     let pointerId = null;
     let grabOffset = 0;
     let resetAt = 0;
+
+    // Number box: cycles 1-9 (never the same twice in a row) until the ball hits it.
+    const box = { num: 1 + Math.floor(Math.random() * 9), locked: false, nextSwitch: 0 };
+    function nextNumber() {
+      let n;
+      do { n = 1 + Math.floor(Math.random() * 9); } while (n === box.num);
+      box.num = n;
+    }
+    function boxBottom() { return boxTop + BOX_SIZE; }
 
     function pullRatio() { return pull / maxPull; }
 
@@ -110,6 +128,11 @@
       const dx = e.clientX - ball.x, dy = e.clientY - ball.y;
       if (Math.hypot(dx, dy) > BALL_R * 2.2) return; // generous touch target
       e.preventDefault();
+      if (box.locked) {             // pressing the ball again unlocks the box
+        box.locked = false;
+        nextNumber();
+        box.nextSwitch = performance.now() + NUMBER_INTERVAL;
+      }
       state = 'pulling';
       pointerId = e.pointerId;
       grabOffset = e.clientY - ball.y;
@@ -158,10 +181,23 @@
         if (Math.abs(band.offset) < 0.05 && Math.abs(band.vel) < 0.5) { band.offset = 0; band.vel = 0; }
       }
 
+      // Cycle the number until it is locked
+      if (!box.locked && now >= box.nextSwitch) {
+        nextNumber();
+        box.nextSwitch = now + NUMBER_INTERVAL;
+      }
+
       if (state === 'flying') {
         ball.y += ball.vy * dt;
-        if (ball.y + BALL_R < 0) { state = 'waiting'; resetAt = now + RESET_DELAY; }
-      } else if (state === 'waiting') {
+        // Hit test: any step that reaches or passes the box bottom counts,
+        // so fast shots can't skip over the box between frames.
+        if (ball.y - BALL_R <= boxBottom()) {
+          ball.y = boxBottom() + BALL_R;  // ball stops touching the box
+          box.locked = true;              // number at this instant is kept
+          state = 'hit';
+          resetAt = now + RESET_DELAY;
+        }
+      } else if (state === 'hit') {
         if (now >= resetAt) {
           state = 'idle';
           ball.y = restY;
@@ -200,6 +236,20 @@
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
+    function drawBox() {
+      const x = restX - BOX_SIZE / 2;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = box.locked ? COLORS.dark : COLORS.mid;
+      ctx.lineWidth = box.locked ? 3 : 1.5;
+      roundRect(x, boxTop, BOX_SIZE, BOX_SIZE, 12);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = box.locked ? COLORS.dark : COLORS.mid;
+      ctx.font = (box.locked ? '700' : '500') + ' 40px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(box.num), restX, boxTop + BOX_SIZE / 2 + 2);
+      ctx.textBaseline = 'alphabetic';
+    }
     function drawBand(cx, cy) {
       ctx.beginPath();
       ctx.moveTo(leftX, restY);
@@ -223,6 +273,7 @@
         sy = (Math.random() * 2 - 1) * amp * 0.6;
       }
 
+      drawBox();
       drawPost(leftX);
       drawPost(rightX);
 
@@ -233,7 +284,7 @@
       } else {
         drawBand(restX, restY + band.offset);
         if (state === 'idle') drawBall(restX, restY + band.offset * (ball.alpha < 1 ? 0 : 1), ball.alpha);
-        if (state === 'flying') drawBall(ball.x, ball.y, 1);
+        if (state === 'flying' || state === 'hit') drawBall(ball.x, ball.y, 1);
       }
 
       // Idle hint
@@ -241,7 +292,7 @@
         ctx.fillStyle = COLORS.mid;
         ctx.font = '13px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('↓  Drag ball down', restX, restY + 90);
+        ctx.fillText(box.locked ? '↓  Press ball to play again' : '↓  Drag ball down', restX, restY + 90);
       }
     }
 
