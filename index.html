@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Remote Code Testing</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 2rem 1.25rem; background: #f6f7f9; color: #1d1f23; }
+    main { max-width: 32rem; margin: 0 auto; }
+    h1 { font-size: 1.6rem; margin: 0 0 .5rem; }
+    p { line-height: 1.5; }
+    button { font: inherit; padding: .75rem 1.25rem; border: 0; border-radius: .6rem; background: #2f6fed; color: #fff; }
+    #count { font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>It works 🎉</h1>
+    <p>This page was built in a Claude Code cloud session, pushed to GitHub, and served by GitHub Pages.</p>
+    <p>Taps: <span id="count">0</span></p>
+    <button id="tap">Tap me</button>
+  </main>
+  <script>
+    let n = 0;
+    document.getElementById('tap').addEventListener('click', () => {
+      document.getElementById('count').textContent = ++n;
+    });
+  </script>
+</body>
+</html>
